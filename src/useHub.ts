@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, isActive } from "./api";
-import type { Architecture, Catalogue, Edition, InstalledEngine, Job, Settings, Stage } from "./api";
+import type { Catalogue, Edition, InstalledEngine, Job, Platform, Settings, Stage } from "./api";
 import { findEngineUpdates, updateKey } from "./updates";
 
 type Resource<T> = { data: T; loading: boolean; error: string };
@@ -37,7 +37,7 @@ export function useHub() {
   const [installed, setInstalled] = useState<Resource<InstalledEngine[]>>({ data: [], loading: true, error: "" });
   const [catalogue, setCatalogue] = useState<Resource<Catalogue | null>>({ data: null, loading: false, error: "" });
   const [updateCheck, setUpdateCheck] = useState<Resource<Catalogue | null>>({ data: null, loading: false, error: "" });
-  const [architecture, setArchitecture] = useState<Architecture | null>(null);
+  const [platform, setPlatform] = useState<Platform | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsLoading, setJobsLoading] = useState(true);
   const [jobsError, setJobsError] = useState("");
@@ -118,7 +118,7 @@ export function useHub() {
   useEffect(() => {
     void loadSettings();
     void loadInstalled();
-    void api.platform().then(setArchitecture).catch(() => setArchitecture(null));
+    void api.platform().then(setPlatform).catch(() => setPlatform(null));
     let disposed = false;
     const listener = listen<Job>("hub://job", ({ payload }) => recordJob(payload));
     void listener.catch(() => undefined).then(() => {
@@ -201,7 +201,8 @@ export function useHub() {
     updates,
     updateCheck,
     checkUpdates,
-    architecture,
+    platform,
+    architecture: platform?.arch ?? null,
     jobs,
     jobsLoading,
     jobsError,

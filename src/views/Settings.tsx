@@ -121,7 +121,7 @@ function SettingsForm({ initial, hub }: { initial: HubSettings; hub: Hub }) {
               <span />
             </button>
           </div>
-          <div className="setting-row">
+          {hub.platform?.os === "windows" && <div className="setting-row">
             <span className="settings-icon"><Download size={18} aria-hidden="true" /></span>
             <div className="setting-content">
               <p className="setting-label" id="hub-update-setting">Automatically update Godot Hub</p>
@@ -132,7 +132,7 @@ function SettingsForm({ initial, hub }: { initial: HubSettings; hub: Hub }) {
               onClick={() => update("autoUpdateHub", !draft.autoUpdateHub)}>
               <span />
             </button>
-          </div>
+          </div>}
           <div className="setting-row">
             <span className="settings-icon"><Sun size={18} aria-hidden="true" /></span>
             <div className="setting-content">
@@ -196,6 +196,32 @@ function HubUpdates({ updater }: { updater: AppUpdater }) {
   );
 }
 
+function LinuxHubUpdates({ version, hub }: { version: string; hub: Hub }) {
+  async function openReleases() {
+    try {
+      await api.openHubReleases();
+    } catch (error) {
+      hub.setNotice({ type: "error", message: errorMessage(error) });
+    }
+  }
+
+  return (
+    <section className="settings-group hub-updates" aria-label="Godot Hub updates">
+      <h2 className="section-title">Godot Hub updates</h2>
+      <div className="settings-card">
+        <div className="setting-row">
+          <span className="settings-icon"><Download size={18} aria-hidden="true" /></span>
+          <div className="setting-content">
+            <p className="setting-label">{version ? `Installed version ${version}` : "Installed version"}</p>
+            <p>Download the latest package and install it with pacman.</p>
+          </div>
+          <button type="button" className="button secondary" onClick={() => void openReleases()}>Open releases</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function Settings({ hub, updater }: { hub: Hub; updater: AppUpdater }) {
   return (
     <>
@@ -209,7 +235,8 @@ export function Settings({ hub, updater }: { hub: Hub; updater: AppUpdater }) {
         {hub.settings.error && <ErrorNotice message={hub.settings.error} retry={() => void hub.loadSettings()} />}
         {hub.settings.loading && !hub.settings.data && <LoadingState title="Loading settings" />}
         {hub.settings.data && <SettingsForm initial={hub.settings.data} hub={hub} />}
-        <HubUpdates updater={updater} />
+        {hub.platform?.os === "windows" && <HubUpdates updater={updater} />}
+        {hub.platform?.os === "linux" && <LinuxHubUpdates version={updater.version} hub={hub} />}
       </div>
     </>
   );

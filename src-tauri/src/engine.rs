@@ -2,8 +2,8 @@ use crate::{
     archive,
     catalog::{Asset, Edition},
     jobs::unix_millis,
+    platform,
     storage::{canonical_path, EngineRecord, Store},
-    windows_host,
 };
 use serde::Serialize;
 use std::{
@@ -108,11 +108,21 @@ pub fn valid_tag(tag: &str) -> bool {
 
 pub fn unpack_engine(archive: &Path, staging: &Path, arch: &str) -> Result<PathBuf, String> {
     archive::extract(archive, staging)?;
-    let executable = find_executable(staging, 2, arch)?;
+    let executable = find_executable(staging, 2, arch)?.ok_or_else(|| {
+        format!("This archive does not contain a Godot editor executable for {arch}.")
+    })?;
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(&executable)
+            .and_then(|metadata| {
+                let mut permissions = metadata.permissions();
+                permissions.set_mode(permissions.mode() | 0o100);
+                fs::set_permissions(&executable, permissions)
+            })
+            .map_err(|e| format!("Cannot make {} executable: {e}", executable.display()))?;
+    }
     executable
-        .ok_or_else(|| {
-            format!("This archive does not contain a Godot editor executable for {arch}.")
-        })?
         .strip_prefix(staging)
         .map(Path::to_path_buf)
         .map_err(|e| e.to_string())
@@ -131,9 +141,8 @@ fn find_executable(folder: &Path, depth: u8, arch: &str) -> Result<Option<PathBu
         }
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
         if name.starts_with("godot")
-            && name.ends_with(".exe")
-            && !name.contains("console")
-            && windows_host::executable_arch(&path).is_ok_and(|value| value == arch)
+            && (!cfg!(windows) || (name.ends_with(".exe") && !name.contains("console")))
+            && platform::executable_arch(&path).is_ok_and(|value| value == arch)
         {
             return Ok(Some(path));
         }
@@ -209,9 +218,10 @@ fn register(store: &Store, record: EngineRecord) -> Result<(), String> {
 
 fn paths_match(first: &Path, second: &Path) -> bool {
     first == second
-        || first
-            .to_string_lossy()
-            .eq_ignore_ascii_case(&second.to_string_lossy())
+        || (cfg!(windows)
+            && first
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&second.to_string_lossy()))
 }
 
 pub async fn import(
@@ -219,8 +229,11 @@ pub async fn import(
     godot_data: &Path,
     executable: PathBuf,
 ) -> Result<InstalledEngine, String> {
-    if !executable.is_absolute()
-        || !executable
+    if !executable.is_absolute() || !executable.is_file() {
+        return Err("Choose an extracted Godot editor executable.".into());
+    }
+    #[cfg(windows)]
+    if !executable
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
     {
@@ -236,18 +249,17 @@ pub async fn import(
     }) {
         return Err("This executable is already registered.".into());
     }
-    let arch = windows_host::executable_arch(&executable)?;
-    if !windows_host::compatible(arch) {
-        return Err(format!(
-            "This {arch} build is incompatible with this Windows installation."
-        ));
+    let arch = platform::executable_arch(&executable)?;
+    if !platform::compatible(arch) {
+        return Err(format!("This {arch} build cannot run on this system."));
     }
     let mut command = tokio::process::Command::new(&executable);
     command
         .arg("--help")
         .current_dir(executable.parent().expect("executable has a parent"))
-        .kill_on_drop(true)
-        .creation_flags(0x08000000);
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
     let output = tokio::time::timeout(Duration::from_secs(10), command.output())
         .await
         .map_err(|_| "Godot did not report its version within 10 seconds.".to_owned())?
@@ -447,7 +459,12 @@ fn template_files_present(path: &Path, version: &str, major: u8) -> bool {
             entry.file_type().is_ok_and(|kind| kind.is_file()) && {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
-                name.starts_with("windows_") && name.ends_with(".exe")
+                if cfg!(windows) {
+                    name.starts_with("windows_") && name.ends_with(".exe")
+                } else {
+                    (name.starts_with("linux_") || name.starts_with("x11_"))
+                        && (name.contains("_debug") || name.contains("_release"))
+                }
             }
         })
     })
@@ -499,7 +516,7 @@ pub fn unpack_templates(
     };
     let version = template_version(record, asset.name.to_ascii_lowercase().contains("dotnet"));
     if !template_files_present(&payload, &version, major(record)) {
-        return Err(format!("The export templates archive is missing Windows templates or does not match version {version}."));
+        return Err(format!("The export templates archive is missing templates for this system or does not match version {version}."));
     }
     Ok((payload, version))
 }
@@ -515,10 +532,8 @@ pub fn commit_templates(
     }
     let replaced_empty = match fs::symlink_metadata(destination) {
         Ok(metadata) => {
-            use std::os::windows::fs::MetadataExt;
-            const REPARSE_POINT: u32 = 0x0400;
             if !metadata.is_dir()
-                || metadata.file_attributes() & REPARSE_POINT != 0
+                || archive::is_filesystem_link(&metadata)
                 || fs::remove_dir(destination).is_err()
             {
                 return Err(format!(
@@ -558,7 +573,12 @@ mod tests {
         fs::create_dir(&payload).unwrap();
         fs::create_dir(&destination).unwrap();
         fs::write(payload.join("version.txt"), "2.1.6-stable\n").unwrap();
-        fs::write(payload.join("windows_64_debug.exe"), "fixture").unwrap();
+        let template = if cfg!(windows) {
+            "windows_64_debug.exe"
+        } else {
+            "linux_debug.x86_64"
+        };
+        fs::write(payload.join(template), "fixture").unwrap();
         let record = EngineRecord {
             id: "test".into(),
             tag: "2.1.6-stable".into(),
@@ -609,5 +629,33 @@ mod tests {
             Some(("4.7.2-stable".into(), Edition::Dotnet))
         );
         assert!(parse_help_version(current, false).is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unpacks_the_linux_editor_and_sets_execute_permission() {
+        use std::{io::Write, os::unix::fs::PermissionsExt};
+        use zip::{write::SimpleFileOptions, ZipWriter};
+
+        let workspace = tempfile::tempdir().unwrap();
+        let archive = workspace.path().join("editor.zip");
+        let mut zip = ZipWriter::new(fs::File::create(&archive).unwrap());
+        let editor = "Godot_v4.7.2-stable_mono_linux_x86_64/Godot_v4.7.2-stable_mono_linux.x86_64";
+        zip.start_file(editor, SimpleFileOptions::default())
+            .unwrap();
+        let mut header = [0; 20];
+        header[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        header[16] = 3;
+        header[18] = 62;
+        zip.write_all(&header).unwrap();
+        zip.finish().unwrap();
+
+        let staging = workspace.path().join("payload");
+        let relative = unpack_engine(&archive, &staging, "x64").unwrap();
+        assert_eq!(relative, Path::new(editor));
+        assert_eq!(
+            fs::metadata(staging.join(relative)).unwrap().permissions().mode() & 0o100,
+            0o100
+        );
     }
 }

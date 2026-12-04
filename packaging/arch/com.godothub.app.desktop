@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Godot Hub
+Comment=Manage Godot Engine installations and projects
+Exec=godot-hub
+Icon=godot-hub
+Terminal=false
+Categories=Development;

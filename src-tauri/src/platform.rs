@@ -1,24 +1,31 @@
 use std::{
     fs::File,
-    io::{Read, Seek, SeekFrom},
+    io::{self, Read},
     path::Path,
-    process::Command,
 };
 
+#[cfg(windows)]
+pub const GODOT_DIRECTORY: &str = "Godot";
+#[cfg(target_os = "linux")]
+pub const GODOT_DIRECTORY: &str = "godot";
+
+#[cfg(windows)]
 pub fn executable_arch(path: &Path) -> Result<&'static str, String> {
-    fn machine(path: &Path) -> std::io::Result<u16> {
+    use std::io::{Seek, SeekFrom};
+
+    fn machine(path: &Path) -> io::Result<u16> {
         let mut file = File::open(path)?;
         let mut header = [0; 64];
         file.read_exact(&mut header)?;
         if &header[..2] != b"MZ" {
-            return Err(std::io::Error::other("Missing DOS executable header"));
+            return Err(io::Error::other("Missing DOS executable header"));
         }
         let offset = u32::from_le_bytes(header[60..64].try_into().unwrap());
         file.seek(SeekFrom::Start(u64::from(offset)))?;
         let mut header = [0; 6];
         file.read_exact(&mut header)?;
         if &header[..4] != b"PE\0\0" {
-            return Err(std::io::Error::other("Missing Windows executable header"));
+            return Err(io::Error::other("Missing Windows executable header"));
         }
         Ok(u16::from_le_bytes([header[4], header[5]]))
     }
@@ -27,6 +34,26 @@ pub fn executable_arch(path: &Path) -> Result<&'static str, String> {
         0x014c => Ok("x86"),
         0x8664 => Ok("x64"),
         0xaa64 => Ok("arm64"),
+        _ => Err("This executable uses an unsupported processor architecture.".into()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn executable_arch(path: &Path) -> Result<&'static str, String> {
+    let mut header = [0; 20];
+    File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .map_err(|e| format!("Cannot read executable {}: {e}", path.display()))?;
+    if &header[..4] != b"\x7fELF"
+        || header[5] != 1
+        || !matches!(u16::from_le_bytes([header[16], header[17]]), 2 | 3)
+    {
+        return Err("Choose a native Linux Godot executable.".into());
+    }
+    match (header[4], u16::from_le_bytes([header[18], header[19]])) {
+        (1, 3) => Ok("x86"),
+        (2, 62) => Ok("x64"),
+        (2, 183) => Ok("arm64"),
         _ => Err("This executable uses an unsupported processor architecture.".into()),
     }
 }
@@ -45,19 +72,34 @@ pub fn native_arch() -> &'static str {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn native_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "x86" => "x86",
+        arch => arch,
+    }
+}
+
 pub fn compatible(arch: &str) -> bool {
-    arch == native_arch() || arch == "x86" || (native_arch() == "arm64" && arch == "x64")
+    arch == native_arch()
+        || (cfg!(windows) && (arch == "x86" || (native_arch() == "arm64" && arch == "x64")))
 }
 
 pub fn reveal(path: &Path) -> Result<(), String> {
     if !path.is_dir() {
         return Err(format!("Folder not found: {}", path.display()));
     }
-    Command::new("explorer.exe")
+    #[cfg(windows)]
+    return std::process::Command::new("explorer.exe")
         .arg(path)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Cannot open File Explorer: {e}"))
+        .map_err(|e| format!("Cannot open File Explorer: {e}"));
+    #[cfg(target_os = "linux")]
+    tauri_plugin_opener::open_path(path, None::<&str>)
+        .map_err(|e| format!("Cannot open the file manager: {e}"))
 }
 
 #[cfg(windows)]

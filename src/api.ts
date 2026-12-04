@@ -6,6 +6,11 @@ export type Architecture = "x64" | "arm64" | "x86";
 export type Channel = "stable" | "beta" | "rc" | "dev";
 export type Theme = "dark" | "light";
 
+export interface Platform {
+  os: "windows" | "linux";
+  arch: Architecture;
+}
+
 export interface Settings {
   engineDirectory: string;
   projectDirectory: string;
@@ -146,7 +151,7 @@ export interface Job {
 export const api = {
   settings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
-  platform: () => invoke<Architecture>("get_platform"),
+  platform: () => invoke<Platform>("get_platform"),
   installed: () => invoke<InstalledEngine[]>("list_installed"),
   releases: (force: boolean) => invoke<Catalogue>("list_releases", { force }),
   jobs: () => invoke<Job[]>("list_jobs"),
@@ -187,11 +192,12 @@ export const api = {
   hubVersion: () => invoke<string>("hub_version"),
   checkAppUpdate: () => invoke<AppUpdate | null>("check_app_update"),
   installAppUpdate: (version: string) => invoke<boolean>("install_app_update", { version }),
+  openHubReleases: () => invoke<void>("open_hub_releases"),
   pickPluginArchive: () => open({ title: "Choose a Godot plugin ZIP", multiple: false, filters: [{ name: "ZIP archive", extensions: ["zip"] }] }),
-  pickEngine: () => open({
+  pickEngine: (os: Platform["os"] | undefined) => open({
     title: "Select the Godot editor executable",
     multiple: false,
-    filters: [{ name: "Windows executable", extensions: ["exe"] }],
+    filters: os === "windows" ? [{ name: "Windows executable", extensions: ["exe"] }] : undefined,
   }),
   pickProject: (defaultPath?: string) => open({
     title: "Select project.godot or engine.cfg",
