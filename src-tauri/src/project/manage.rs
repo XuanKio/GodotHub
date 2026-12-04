@@ -117,7 +117,8 @@ mod tests {
         assert_eq!(moved.record.id, id);
 
         assert!(set_hidden(&store, &other.record.id, true).unwrap().record.hidden);
-        let result = super::super::discover(&store, root.path(), Some(root.path())).unwrap();
+        let result =
+            super::super::discover(&store, root.path(), root.path(), Some(root.path())).unwrap();
         assert_eq!(result.added_count(), 0);
         assert!(repository_url(&store, &id).is_err());
     }

@@ -99,7 +99,7 @@ export function Installs({
 
   function importEngine() {
     void perform("import", async () => {
-      const executable = await api.pickEngine();
+      const executable = await api.pickEngine(hub.platform?.os);
       if (!executable) return;
       const engine = await api.importEngine(executable);
       await hub.loadInstalled(false);
@@ -339,12 +339,12 @@ export function Installs({
               </select>
               <ChevronDown size={14} aria-hidden="true" />
             </label>
-            <label className="select-field" title="Build architecture">
+            {hub.platform?.os === "windows" && <label className="select-field" title="Build architecture">
               <select aria-label="Build architecture" value={architecture} onChange={(event) => setSelectedArchitecture(event.target.value as Architecture)}>
                 {architectures.map((item) => <option key={item} value={item}>{architectureLabels[item]}</option>)}
               </select>
               <ChevronDown size={14} aria-hidden="true" />
-            </label>
+            </label>}
             <button
               type="button"
               title="Refresh releases"
@@ -366,7 +366,7 @@ export function Installs({
           )}
           {catalogue.loading && !catalogueData && <LoadingState title="Fetching releases from GitHub" />}
           {!catalogue.loading && !catalogue.error && catalogueData && matchingReleases.length === 0 && (
-            <StatePanel icon={PackageOpen} title="No matching releases" description="Change the filters to find other Windows builds.">
+            <StatePanel icon={PackageOpen} title="No matching releases" description="Change the filters to find other Godot builds.">
               <button type="button" className="button secondary" onClick={() => { setChannel("all"); setQuery(""); setSelectedArchitecture(null); setEdition("standard"); }}>
                 Reset filters
               </button>
@@ -463,15 +463,15 @@ export function Installs({
                 <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => void perform("reveal", async () => {
                   await api.reveal(managedEngine.id);
                 }, true)}>
-                  <FolderOpen size={17} /> Show in File Explorer
+                  <FolderOpen size={17} /> Open folder
                 </button>
-                <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => void perform("shortcut", async () => {
+                {hub.platform?.os === "windows" && <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => void perform("shortcut", async () => {
                   await api.shortcut(managedEngine.id);
                   closeEngineDialog();
                   hub.setNotice({ type: "success", message: "Desktop shortcut created." });
                 }, true)}>
                   <ExternalLink size={17} /> Create desktop shortcut
-                </button>
+                </button>}
                 <button type="button" className="button secondary danger-outline" disabled={Boolean(busy)} onClick={() => { setDialogError(""); setConfirmRemove(true); }}>
                   <Trash2 size={17} /> {managedEngine.managed ? "Remove engine" : "Remove registration"}
                 </button>

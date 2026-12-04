@@ -526,7 +526,7 @@ export function Projects({ hub, onBrowse }: { hub: Hub; onBrowse: () => void }) 
                             </button>
                           )}
                           {!project.missing && (
-                            <button type="button" className="button secondary icon-button" title="Show in File Explorer" aria-label={`Show ${project.name} in File Explorer`}
+                            <button type="button" className="button secondary icon-button" title="Open project folder" aria-label={`Open folder for ${project.name}`}
                               onClick={() => void perform(`reveal-${project.id}`, () => api.revealProject(project.id))} disabled={Boolean(busy)}>
                               <FolderOpen size={17} aria-hidden="true" />
                             </button>

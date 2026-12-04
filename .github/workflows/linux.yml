@@ -1,0 +1,96 @@
+name: Build and test for Omarchy
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    # Omarchy's stable Arch mirror lags upstream. Build against an older glibc.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: stable
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Verify package version
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          package_version=$(node -p "require('./package.json').version")
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$package_version" != "$version" ]]; then
+            echo 'The versions in tauri.conf.json and package.json must match.' >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo 'The tag must match the app version.' >&2
+            exit 1
+          fi
+          printf 'GODOT_HUB_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth xdotool
+          rustup update stable
+
+      - name: Test and build Godot Hub
+        run: |
+          npm ci
+          npm test
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
+          npm run tauri -- build --ci --no-bundle -- --locked
+
+      - name: Smoke-test the desktop window
+        run: |
+          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -euc '
+            src-tauri/target/release/godot-hub &
+            hub=$!
+            trap "kill \"$hub\" 2>/dev/null || true" EXIT
+            timeout 30s xdotool search --sync --onlyvisible --name "^Godot Hub$"
+            kill -0 "$hub"
+          '
+
+      - name: Build and verify native Arch package
+        run: |
+          staging=$(mktemp -d)
+          cp packaging/arch/PKGBUILD packaging/arch/com.godothub.app.desktop "$staging/"
+          cp src-tauri/target/release/godot-hub "$staging/"
+          cp src-tauri/icons/128x128.png "$staging/godot-hub.png"
+          docker run --rm -i --volume "$staging:/package" --workdir /package \
+            --env GODOT_HUB_VERSION --env "HOST_UID=$(id -u)" archlinux:base-devel bash -se <<'ARCH'
+          set -euo pipefail
+          useradd --uid "$HOST_UID" --create-home builder
+          runuser -u builder -- makepkg --nodeps --noconfirm
+          pacman -Syu --needed --noconfirm desktop-file-utils
+          pacman -U --noconfirm "godot-hub-$GODOT_HUB_VERSION-1-x86_64.pkg.tar.zst"
+          pacman -Qk godot-hub
+          desktop-file-validate /usr/share/applications/com.godothub.app.desktop
+          dependencies=$(ldd /usr/bin/godot-hub)
+          printf '%s\n' "$dependencies"
+          [[ "$dependencies" != *'not found'* ]]
+          ARCH
+          mkdir -p "$RUNNER_TEMP/GodotHubLinux"
+          cp "$staging/godot-hub-$GODOT_HUB_VERSION-1-x86_64.pkg.tar.zst" "$RUNNER_TEMP/GodotHubLinux/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: godot-hub-linux-x64
+          path: ${{ runner.temp }}/GodotHubLinux/*.pkg.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          overwrite: true

@@ -14,8 +14,6 @@ concurrency:
 
 jobs:
   test:
-    # Tauri and the windows crate need a Windows MSVC host; this personal repo has no studio runner variable.
-    # npm stays to match release-windows.yml and package-lock.json (no churn-only switch to Bun).
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -46,3 +44,6 @@ jobs:
           rustup update stable
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked
+
+  linux:
+    uses: ./.github/workflows/linux.yml

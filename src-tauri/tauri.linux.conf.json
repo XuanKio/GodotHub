@@ -1,0 +1,9 @@
+{
+  "app": {
+    "enableGTKAppId": true
+  },
+  "bundle": {
+    "active": false,
+    "targets": []
+  }
+}

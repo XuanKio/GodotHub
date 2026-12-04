@@ -26,7 +26,8 @@ export function App() {
   const main = useRef<HTMLElement>(null);
   const hub = useHub();
   const activeCount = hub.jobs.filter(isActive).length;
-  const updater = useAppUpdater(hub.settings.data?.autoUpdateHub, activeCount > 0);
+  const windows = hub.platform?.os === "windows";
+  const updater = useAppUpdater(windows && hub.settings.data?.autoUpdateHub, activeCount > 0);
   const applyingAppUpdate = updater.stage === "downloading" || updater.stage === "installing";
 
   useEffect(() => {
@@ -56,7 +57,10 @@ export function App() {
         </nav>
         <div className="sidebar-footer">
           {applyingAppUpdate ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <Monitor size={16} aria-hidden="true" />}
-          {applyingAppUpdate ? <span role="status">Updating Godot Hub…</span> : <span>Windows{hub.architecture && ` · ${architectureLabels[hub.architecture]}`}{updater.version && ` · ${updater.version}`}</span>}
+          {applyingAppUpdate ? <span role="status">Updating Godot Hub…</span> : <span>
+            {hub.platform && `${windows ? "Windows" : "Linux"} · ${architectureLabels[hub.platform.arch]}`}
+            {updater.version && `${hub.platform ? " · " : ""}${updater.version}`}
+          </span>}
         </div>
       </aside>
       <main className="main-surface" ref={main}>

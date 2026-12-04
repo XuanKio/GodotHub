@@ -1,15 +1,15 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod archive;
 mod catalog;
 mod download;
 mod engine;
 mod jobs;
+mod platform;
 mod plugins;
 mod project;
 mod self_update;
 mod storage;
-mod windows_host;
 
 use catalog::{Asset, Catalog, CatalogResult, Edition};
 use engine::InstalledEngine;
@@ -28,6 +28,7 @@ struct Hub {
     catalog: Catalog,
     jobs: Jobs,
     godot_data: PathBuf,
+    godot_config: PathBuf,
     maintenance: tokio::sync::RwLock<()>,
     plugin_work: tokio::sync::Mutex<()>,
 }
@@ -44,9 +45,18 @@ impl Hub {
     }
 }
 
+#[derive(serde::Serialize)]
+struct Platform {
+    os: &'static str,
+    arch: &'static str,
+}
+
 #[tauri::command]
-fn get_platform() -> &'static str {
-    windows_host::native_arch()
+fn get_platform() -> Platform {
+    Platform {
+        os: std::env::consts::OS,
+        arch: platform::native_arch(),
+    }
 }
 
 #[tauri::command]
@@ -106,7 +116,6 @@ fn launch_engine(hub: State<'_, Hub>, id: String) -> Result<(), String> {
     let record = engine::get(hub.store()?, &id)?;
     require_executable(&record)?;
     project::launch(&record.executable, &record.tag, None)
-        .map(|_| ())
         .map_err(|e| {
             format!(
                 "Cannot launch Godot from {}: {e}",
@@ -136,7 +145,7 @@ fn executable_directory(record: &EngineRecord) -> Result<&Path, String> {
 #[tauri::command]
 fn reveal_engine(hub: State<'_, Hub>, id: String) -> Result<(), String> {
     let record = engine::get(hub.store()?, &id)?;
-    windows_host::reveal(executable_directory(&record)?)
+    platform::reveal(executable_directory(&record)?)
 }
 
 #[tauri::command]
@@ -168,6 +177,7 @@ fn open_changelog(app: AppHandle, tag: String, curated: bool) -> Result<(), Stri
         .map_err(|e| format!("Cannot open the Godot changelog: {e}"))
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn create_engine_shortcut(
     app: AppHandle,
@@ -182,8 +192,14 @@ async fn create_engine_shortcut(
         .map_err(|e| format!("Cannot locate the Desktop: {e}"))?;
     let title = engine::engine_directory_name(&record.tag, record.edition, &record.arch)?;
     let destination = desktop.join(format!("{title}.lnk"));
-    windows_host::create_shortcut(&record.executable, &destination)?;
+    platform::create_shortcut(&record.executable, &destination)?;
     Ok(destination)
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn create_engine_shortcut() -> Result<PathBuf, String> {
+    Err("Desktop shortcuts for individual engines are available on Windows.".into())
 }
 
 #[tauri::command]
@@ -314,9 +330,11 @@ async fn discover_projects(
     app: AppHandle,
     directory: Option<PathBuf>,
 ) -> Result<project::DiscoveryResult, String> {
-    let godot_data = app.state::<Hub>().godot_data.clone();
+    let hub = app.state::<Hub>();
+    let godot_data = hub.godot_data.clone();
+    let godot_config = hub.godot_config.clone();
     run_project_task(app, move |store| {
-        project::discover(store, &godot_data, directory.as_deref())
+        project::discover(store, &godot_data, &godot_config, directory.as_deref())
     })
     .await
 }
@@ -399,11 +417,17 @@ fn hub_version(app: AppHandle) -> String {
 
 #[tauri::command]
 async fn check_app_update(app: AppHandle) -> Result<Option<self_update::AppUpdate>, String> {
+    if cfg!(target_os = "linux") {
+        return Err("Install the latest Godot Hub package from GitHub Releases.".into());
+    }
     self_update::check(&app).await
 }
 
 #[tauri::command]
 async fn install_app_update(app: AppHandle, version: String) -> Result<bool, String> {
+    if cfg!(target_os = "linux") {
+        return Err("Install the latest Godot Hub package from GitHub Releases.".into());
+    }
     let hub = app.state::<Hub>();
     let Ok(_idle) = hub.maintenance.try_write() else {
         return Ok(false);
@@ -413,6 +437,13 @@ async fn install_app_update(app: AppHandle, version: String) -> Result<bool, Str
     }
     self_update::install(&app, version).await?;
     Ok(true)
+}
+
+#[tauri::command]
+fn open_hub_releases(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url("https://github.com/XuanKio/GodotHub/releases/latest", None::<&str>)
+        .map_err(|e| format!("Cannot open Godot Hub Releases: {e}"))
 }
 
 enum Install {
@@ -438,10 +469,8 @@ async fn install_engine(
 ) -> Result<Job, String> {
     let _guard = hub.work_guard()?;
     let folder = engine::engine_directory_name(&tag, edition, &arch)?;
-    if !windows_host::compatible(&arch) {
-        return Err(format!(
-            "This {arch} build is incompatible with this Windows installation."
-        ));
+    if !platform::compatible(&arch) {
+        return Err(format!("This {arch} build cannot run on this system."));
     }
     let store = hub.store()?;
     let directory = store.read(|state| {
@@ -647,16 +676,20 @@ fn main() {
             let local_data = paths.app_local_data_dir()?;
             let defaults = Settings {
                 engine_directory: local_data.join("engines"),
-                project_directory: paths.document_dir()?.join("Godot Projects"),
+                project_directory: paths
+                    .document_dir()
+                    .or_else(|_| paths.home_dir())?
+                    .join("Godot Projects"),
                 auto_check_updates: true,
-                auto_update_hub: true,
+                auto_update_hub: cfg!(windows),
                 theme: Theme::Dark,
             };
             app.manage(Hub {
                 store: Store::open(&paths.app_config_dir()?, defaults),
                 catalog: Catalog::new(local_data.join("catalog")).map_err(io::Error::other)?,
                 jobs: Jobs::default(),
-                godot_data: paths.data_dir()?.join("Godot"),
+                godot_data: paths.data_dir()?.join(platform::GODOT_DIRECTORY),
+                godot_config: paths.config_dir()?.join(platform::GODOT_DIRECTORY),
                 maintenance: tokio::sync::RwLock::new(()),
                 plugin_work: tokio::sync::Mutex::new(()),
             });
@@ -698,6 +731,7 @@ fn main() {
             hub_version,
             check_app_update,
             install_app_update,
+            open_hub_releases,
         ])
         .run(tauri::generate_context!())
         .expect("Could not run Godot Hub");

@@ -1,0 +1,17 @@
+pkgname=godot-hub
+pkgver=${GODOT_HUB_VERSION:?Set GODOT_HUB_VERSION to the application version}
+pkgrel=1
+pkgdesc='Manage Godot Engine installations and projects'
+arch=('x86_64')
+url='https://github.com/XuanKio/GodotHub'
+depends=('gtk3' 'webkit2gtk-4.1' 'xdg-utils')
+options=('!debug' '!strip')
+source=('godot-hub' 'com.godothub.app.desktop' 'godot-hub.png')
+# All inputs come from the same checkout and its local build.
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+  install -Dm755 "$srcdir/godot-hub" "$pkgdir/usr/bin/godot-hub"
+  install -Dm644 "$srcdir/com.godothub.app.desktop" "$pkgdir/usr/share/applications/com.godothub.app.desktop"
+  install -Dm644 "$srcdir/godot-hub.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/godot-hub.png"
+}

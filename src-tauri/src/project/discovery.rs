@@ -2,6 +2,7 @@ use super::{
     inspect, new_record, outside_managed_engines, read_string, same_path, Project, ProjectInfo,
 };
 use crate::{
+    archive::is_filesystem_link,
     engine::OWNER_MARKER,
     storage::{canonical_path, Store},
 };
@@ -10,7 +11,6 @@ use std::{
     collections::VecDeque,
     fs,
     io::Read,
-    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -37,6 +37,7 @@ impl DiscoveryResult {
 pub fn discover(
     store: &Store,
     godot_data: &Path,
+    godot_config: &Path,
     selected: Option<&Path>,
 ) -> Result<DiscoveryResult, String> {
     let (default_root, editors, known) = store.read(|state| {
@@ -56,13 +57,14 @@ pub fn discover(
     });
     let mut files = Vec::new();
     if selected.is_none() {
-        read_godot_recents(godot_data, &mut files);
+        read_godot_recents(godot_data, godot_config, &mut files);
         for editor in editors {
             if let Some(parent) = editor
                 .parent()
                 .filter(|parent| parent.join("_sc_").is_file() || parent.join("._sc_").is_file())
             {
-                read_godot_recents(&parent.join("editor_data"), &mut files);
+                let editor_data = parent.join("editor_data");
+                read_godot_recents(&editor_data, &editor_data, &mut files);
             }
         }
     }
@@ -138,9 +140,12 @@ pub fn discover(
     })
 }
 
-fn read_godot_recents(location: &Path, files: &mut Vec<PathBuf>) {
-    for (name, godot_3) in [("projects.cfg", false), ("editor_settings-3.tres", true)] {
-        let Ok(file) = fs::File::open(location.join(name)) else {
+fn read_godot_recents(data: &Path, config: &Path, files: &mut Vec<PathBuf>) {
+    for (path, godot_3) in [
+        (data.join("projects.cfg"), false),
+        (config.join("editor_settings-3.tres"), true),
+    ] {
+        let Ok(file) = fs::File::open(path) else {
             continue;
         };
         let mut content = String::new();
@@ -236,7 +241,7 @@ fn scan(root: &Path, files: &mut Vec<PathBuf>, validate_root: bool) -> Result<bo
                 continue;
             }
             if !fs::symlink_metadata(entry.path())
-                .is_ok_and(|metadata| metadata.is_dir() && metadata.file_attributes() & 0x0400 == 0)
+                .is_ok_and(|metadata| metadata.is_dir() && !is_filesystem_link(&metadata))
             {
                 continue;
             }
@@ -257,39 +262,53 @@ mod tests {
 
     #[test]
     fn reads_recent_project_formats_and_ignores_non_paths() {
-        let modern = recent_folders(
-            "[D:/Game/Mèo]\nfavorite=true\n[global]\n[\"C:/Game X\"]",
-            false,
-        )
-        .collect::<Vec<_>>();
+        #[cfg(windows)]
+        let root = "D:/Game";
+        #[cfg(not(windows))]
+        let root = "/home/dev/Game";
+        let modern_config = format!("[{root}/Mèo]\nfavorite=true\n[global]\n[\"{root}/Game X\"]");
+        let modern = recent_folders(&modern_config, false).collect::<Vec<_>>();
         assert_eq!(
             modern,
-            [PathBuf::from("D:/Game/Mèo"), PathBuf::from("C:/Game X")]
+            [Path::new(root).join("Mèo"), Path::new(root).join("Game X")]
         );
-        let legacy = recent_folders(
-            "[resource]\nprojects/D:::Foo = \"D:/Foo\"\nfavorite_projects/D:::Other = \"D:/Other\"",
-            true,
-        )
-        .collect::<Vec<_>>();
-        assert_eq!(legacy, [PathBuf::from("D:/Foo")]);
+        let legacy_config = format!(
+            "[resource]\nprojects/Foo = \"{root}/Foo\"\nfavorite_projects/Other = \"{root}/Other\""
+        );
+        let legacy = recent_folders(&legacy_config, true).collect::<Vec<_>>();
+        assert_eq!(legacy, [Path::new(root).join("Foo")]);
     }
 
     #[test]
     fn finds_existing_projects_without_rewriting_or_duplicating_them() {
         let base = tempfile::tempdir().unwrap();
         let projects = base.path().join("Projects");
-        let normal = projects.join("Remote Project");
-        let addon_demo = normal.join("addons/demo");
+        let normal = base.path().join("Remote Project");
+        let legacy = base.path().join("Legacy Project");
+        let addon_demo = projects.join("addons/demo");
         fs::create_dir_all(&addon_demo).unwrap();
+        fs::create_dir(&normal).unwrap();
+        fs::create_dir(&legacy).unwrap();
         let manifest = normal.join("project.godot");
         let contents = "config_version=5\n[application]\nconfig/name=\"First Project\"\n";
         fs::write(&manifest, contents).unwrap();
         fs::write(addon_demo.join("project.godot"), "config_version=5\n").unwrap();
-        let godot = base.path().join("Godot");
-        fs::create_dir_all(&godot).unwrap();
+        fs::write(legacy.join("project.godot"), "config_version=4\n").unwrap();
+        let data = base.path().join("data/godot");
+        let config = base.path().join("config/godot");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&config).unwrap();
         fs::write(
-            godot.join("projects.cfg"),
+            data.join("projects.cfg"),
             format!("[{}]\nfavorite=true", normal.display()),
+        )
+        .unwrap();
+        fs::write(
+            config.join("editor_settings-3.tres"),
+            format!(
+                "[resource]\nprojects/Legacy = {}",
+                serde_json::to_string(&legacy).unwrap()
+            ),
         )
         .unwrap();
         let store = Store::open(
@@ -303,8 +322,55 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(discover(&store, &godot, None).unwrap().added, 1);
-        assert_eq!(discover(&store, &godot, None).unwrap().added, 0);
+        let result = discover(&store, &data, &config, None).unwrap();
+        assert_eq!(result.added, 2);
+        for folder in [&normal, &legacy] {
+            let expected = canonical_path(folder).unwrap();
+            assert!(result
+                .projects
+                .iter()
+                .any(|project| project.record.directory == expected));
+        }
+        assert_eq!(discover(&store, &data, &config, None).unwrap().added, 0);
         assert_eq!(fs::read_to_string(manifest).unwrap(), contents);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scans_case_sensitive_projects_without_following_symlinked_folders() {
+        let base = tempfile::tempdir().unwrap();
+        let projects = base.path().join("projects");
+        let outside = base.path().join("outside");
+        for folder in [
+            projects.join("Game"),
+            projects.join("game"),
+            outside.clone(),
+        ] {
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("project.godot"), "config_version=5\n").unwrap();
+        }
+        std::os::unix::fs::symlink(outside, projects.join("linked")).unwrap();
+        let config = base.path().join("config");
+        let store = Store::open(
+            &config,
+            Settings {
+                engine_directory: base.path().join("engines"),
+                project_directory: projects.clone(),
+                auto_check_updates: false,
+                auto_update_hub: false,
+                theme: Theme::Dark,
+            },
+        )
+        .unwrap();
+
+        let result = discover(&store, &config, &config, Some(&projects)).unwrap();
+        assert_eq!(result.added, 2);
+        for name in ["Game", "game"] {
+            assert!(result
+                .projects
+                .iter()
+                .any(|project| project.record.directory.ends_with(name)));
+        }
+        assert!(!result.limited);
     }
 }

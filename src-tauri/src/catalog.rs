@@ -376,6 +376,34 @@ impl GitHubRelease {
     }
 }
 
+type EditorAssets = [(&'static str, &'static [&'static str]); 3];
+
+#[cfg(windows)]
+const STANDARD_EDITORS: EditorAssets = [
+    ("x64", &["win64.exe.zip"]),
+    ("arm64", &["windows_arm64.exe.zip"]),
+    ("x86", &["win32.exe.zip"]),
+];
+#[cfg(windows)]
+const DOTNET_EDITORS: EditorAssets = [
+    ("x64", &["mono_win64.zip"]),
+    ("arm64", &["mono_windows_arm64.zip"]),
+    ("x86", &["mono_win32.zip"]),
+];
+
+#[cfg(target_os = "linux")]
+const STANDARD_EDITORS: EditorAssets = [
+    ("x64", &["linux.x86_64.zip", "x11.64.zip"]),
+    ("arm64", &["linux.arm64.zip"]),
+    ("x86", &["linux.x86_32.zip", "x11.32.zip"]),
+];
+#[cfg(target_os = "linux")]
+const DOTNET_EDITORS: EditorAssets = [
+    ("x64", &["mono_linux_x86_64.zip", "mono_x11_64.zip"]),
+    ("arm64", &["mono_linux_arm64.zip"]),
+    ("x86", &["mono_linux_x86_32.zip", "mono_x11_32.zip"]),
+];
+
 impl Release {
     fn from_github(raw: GitHubRelease) -> Option<Self> {
         if raw.draft {
@@ -398,28 +426,12 @@ impl Release {
 
         let mut builds = Vec::new();
         for (edition, templates_suffix, architectures) in [
-            (
-                Edition::Standard,
-                "export_templates.tpz",
-                [
-                    ("x64", "win64.exe.zip"),
-                    ("arm64", "windows_arm64.exe.zip"),
-                    ("x86", "win32.exe.zip"),
-                ],
-            ),
-            (
-                Edition::Dotnet,
-                "mono_export_templates.tpz",
-                [
-                    ("x64", "mono_win64.zip"),
-                    ("arm64", "mono_windows_arm64.zip"),
-                    ("x86", "mono_win32.zip"),
-                ],
-            ),
+            (Edition::Standard, "export_templates.tpz", STANDARD_EDITORS),
+            (Edition::Dotnet, "mono_export_templates.tpz", DOTNET_EDITORS),
         ] {
             let templates = find_asset(templates_suffix);
-            for (arch, suffix) in architectures {
-                if let Some(engine) = find_asset(suffix) {
+            for (arch, suffixes) in architectures {
+                if let Some(engine) = suffixes.iter().find_map(|suffix| find_asset(suffix)) {
                     builds.push(Build {
                         edition,
                         arch: arch.into(),
@@ -482,6 +494,7 @@ mod tests {
         assert_eq!(channel("4.0/../other-stable"), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn matches_old_windows_zip_without_confusing_debug_symbols() {
         let raw = GitHubRelease {
@@ -506,5 +519,39 @@ mod tests {
         assert_eq!(release.builds[0].edition, Edition::Standard);
         assert_eq!(release.builds[0].arch, "x64");
         assert!(release.builds[0].templates.is_some());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn matches_linux_desktop_editors_and_ignores_other_platforms_and_servers() {
+        for (tag, suffixes) in [
+            ("4.7.2-stable", ["linux.x86_64.zip", "mono_linux_x86_64.zip"]),
+            ("3.6.2-stable", ["x11.64.zip", "mono_x11_64.zip"]),
+        ] {
+            let assets = suffixes
+                .into_iter()
+                .chain(["export_templates.tpz", "win64.exe.zip", "linux_server.64.zip"])
+                .map(|suffix| GitHubAsset {
+                    name: format!("Godot_v{tag}_{suffix}"),
+                    size: 1,
+                    digest: None,
+                })
+                .collect();
+            let release = Release::from_github(GitHubRelease {
+                tag_name: tag.into(),
+                draft: false,
+                body: None,
+                published_at: None,
+                assets,
+            }).unwrap();
+            assert_eq!(release.builds.len(), 2);
+            for (index, build) in release.builds.iter().enumerate() {
+                assert_eq!(build.arch, "x64");
+                assert!(build.engine.name.ends_with(suffixes[index]));
+            }
+            assert_eq!(release.builds[0].edition, Edition::Standard);
+            assert!(release.builds[0].templates.is_some());
+            assert_eq!(release.builds[1].edition, Edition::Dotnet);
+        }
     }
 }

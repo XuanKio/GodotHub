@@ -10,7 +10,7 @@ use std::{
     io::{self, Read, Write},
     iter::Peekable,
     path::{Component, Path, PathBuf},
-    process::{Child, Command},
+    process::Command,
     str::Lines,
 };
 use uuid::Uuid;
@@ -281,10 +281,10 @@ pub fn open(store: &Store, id: &str) -> Result<Project, String> {
 }
 
 pub fn reveal(store: &Store, id: &str) -> Result<(), String> {
-    crate::windows_host::reveal(&get(store, id)?.directory)
+    crate::platform::reveal(&get(store, id)?.directory)
 }
 
-pub fn launch(executable: &Path, tag: &str, project_directory: Option<&Path>) -> io::Result<Child> {
+pub fn launch(executable: &Path, tag: &str, project_directory: Option<&Path>) -> io::Result<()> {
     let mut command = Command::new(executable);
     if let Some(directory) = executable.parent() {
         command.current_dir(directory);
@@ -300,7 +300,19 @@ pub fn launch(executable: &Path, tag: &str, project_directory: Option<&Path>) ->
     } else {
         command.arg(if legacy { "-pm" } else { "--project-manager" });
     }
-    command.spawn()
+    #[cfg(windows)]
+    return command.spawn().map(|_| ());
+
+    #[cfg(target_os = "linux")]
+    {
+        let runtime = tauri::async_runtime::handle();
+        let _context = runtime.inner().enter();
+        let mut child = tokio::process::Command::from(command).spawn()?;
+        runtime.spawn(async move {
+            let _ = child.wait().await;
+        });
+        Ok(())
+    }
 }
 
 fn get(store: &Store, id: &str) -> Result<ProjectRecord, String> {
@@ -432,7 +444,14 @@ fn project_engine<'a>(
 
 fn is_project_file(path: &Path) -> bool {
     path.file_name().is_some_and(|name| {
-        name.eq_ignore_ascii_case("project.godot") || name.eq_ignore_ascii_case("engine.cfg")
+        #[cfg(windows)]
+        {
+            name.eq_ignore_ascii_case("project.godot") || name.eq_ignore_ascii_case("engine.cfg")
+        }
+        #[cfg(not(windows))]
+        {
+            name == "project.godot" || name == "engine.cfg"
+        }
     })
 }
 
@@ -627,7 +646,7 @@ fn project_name(name: &str) -> Result<String, String> {
             )
         })
     {
-        return Err("Enter a valid Windows folder name for the project.".into());
+        return Err("Enter a valid folder name for the project.".into());
     }
     Ok(name.to_owned())
 }
@@ -675,12 +694,18 @@ fn outside_managed_engines(state: &StateData, path: &Path) -> Result<(), String>
     Ok(())
 }
 
+#[cfg(windows)]
 fn within_path(path: &Path, parent: &Path) -> bool {
     let mut path = path.components();
     parent.components().all(|part| {
         path.next()
             .is_some_and(|candidate| candidate.as_os_str().eq_ignore_ascii_case(part.as_os_str()))
     })
+}
+
+#[cfg(not(windows))]
+fn within_path(path: &Path, parent: &Path) -> bool {
+    path.starts_with(parent)
 }
 
 fn same_path(first: &Path, second: &Path) -> bool {
@@ -876,7 +901,11 @@ mod tests {
             "pinned"
         );
         assert!(set_engine(&store, &project.id, Some("old-major".into())).is_err());
-        assert!(open(&store, &project.id).is_err());
+        fs::remove_file(root.path().join("pinned.exe")).unwrap();
+        assert!(open(&store, &project.id)
+            .err()
+            .unwrap()
+            .contains("Godot executable not found"));
         assert!(get(&store, &project.id).unwrap().last_opened_at.is_none());
 
         store
@@ -885,7 +914,10 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert!(open(&store, &project.id).is_err());
+        assert!(open(&store, &project.id)
+            .err()
+            .unwrap()
+            .contains("no longer registered"));
         assert_eq!(
             get(&store, &project.id).unwrap().engine_id.as_deref(),
             Some("pinned")
