@@ -20,7 +20,7 @@ mod git;
 mod manage;
 mod template;
 pub use discovery::{discover, DiscoveryResult};
-pub use manage::{relocate, repository_url, set_favorite, set_hidden};
+pub use manage::{delete_project, relocate, repository_url, set_favorite, set_hidden};
 pub use template::{Renderer, Template};
 
 const MAX_PROJECT_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
@@ -349,7 +349,10 @@ pub fn for_plugins(store: &Store, id: &str) -> Result<(PathBuf, Option<String>),
                 engine_minor(&engine).ok()?
             ))
         })
-        .or_else(|| info.godot_major.map(|major| format!("{major}.99")));
+        .or_else(|| {
+            info.godot_major
+                .map(|major| format!("{major}.{}", info.godot_minor.unwrap_or(99)))
+        });
     Ok((record.directory, version))
 }
 

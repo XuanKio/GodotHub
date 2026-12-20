@@ -283,6 +283,22 @@ async fn set_project_hidden(
 }
 
 #[tauri::command]
+async fn delete_project(
+    app: AppHandle,
+    id: String,
+    directory: PathBuf,
+    remove_missing_entry: bool,
+) -> Result<(), String> {
+    let hub = app.state::<Hub>();
+    let _guard = hub.work_guard()?;
+    let _slot = hub.plugin_work.lock().await;
+    run_project_task(app.clone(), move |store| {
+        project::delete_project(store, &id, &directory, remove_missing_entry)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn relocate_project(
     app: AppHandle,
     id: String,
@@ -393,6 +409,21 @@ async fn install_library_plugin(
     })
     .await?;
     plugins::install_library(&directory, asset_id).await
+}
+
+#[tauri::command]
+async fn install_godot_ai(
+    app: AppHandle,
+    project_id: String,
+) -> Result<Vec<plugins::ProjectPlugin>, String> {
+    let hub = app.state::<Hub>();
+    let _guard = hub.work_guard()?;
+    let _slot = hub.plugin_work.lock().await;
+    let (directory, version) = run_project_task(app.clone(), move |store| {
+        project::for_plugins(store, &project_id)
+    })
+    .await?;
+    plugins::install_godot_ai(&directory, version.as_deref()).await
 }
 
 #[tauri::command]
@@ -721,12 +752,14 @@ fn main() {
             discover_projects,
             set_project_favorite,
             set_project_hidden,
+            delete_project,
             relocate_project,
             open_project_repository,
             list_project_plugins,
             search_plugins,
             install_project_plugins,
             install_library_plugin,
+            install_godot_ai,
             remove_project_plugin,
             hub_version,
             check_app_update,

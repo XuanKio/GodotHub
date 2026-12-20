@@ -22,6 +22,7 @@ function installed(tag: string, fields: Partial<InstalledEngine> = {}): Installe
     available: true,
     isDefault: false,
     templatesInstalled: false,
+    assignedProjects: 0,
     installedAt: 1,
     ...fields,
   };

@@ -25,6 +25,7 @@ export function App() {
   const [installsTab, setInstallsTab] = useState<InstallsTab>("installed");
   const main = useRef<HTMLElement>(null);
   const hub = useHub();
+  const { loadInstalled } = hub;
   const activeCount = hub.jobs.filter(isActive).length;
   const windows = hub.platform?.os === "windows";
   const updater = useAppUpdater(windows && hub.settings.data?.autoUpdateHub, activeCount > 0);
@@ -33,6 +34,10 @@ export function App() {
   useEffect(() => {
     main.current?.scrollTo(0, 0);
   }, [view, installsTab]);
+
+  useEffect(() => {
+    if (view === "installs") void loadInstalled(false);
+  }, [view, loadInstalled]);
 
   function browseReleases() {
     setInstallsTab("browse");

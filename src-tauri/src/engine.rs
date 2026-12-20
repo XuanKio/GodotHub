@@ -3,7 +3,7 @@ use crate::{
     catalog::{Asset, Edition},
     jobs::unix_millis,
     platform,
-    storage::{canonical_path, EngineRecord, Store},
+    storage::{canonical_path, EngineRecord, StateData, Store},
 };
 use serde::Serialize;
 use std::{
@@ -25,6 +25,7 @@ pub struct InstalledEngine {
     available: bool,
     is_default: bool,
     templates_installed: bool,
+    assigned_projects: usize,
 }
 
 #[derive(Serialize)]
@@ -46,12 +47,12 @@ pub fn list(store: &Store, godot_data: &Path) -> Vec<InstalledEngine> {
     store.read(|data| {
         data.engines
             .iter()
-            .map(|record| view(record, data.default_engine_id.as_deref(), godot_data))
+            .map(|record| view(record, data, godot_data))
             .collect()
     })
 }
 
-fn view(record: &EngineRecord, default: Option<&str>, godot_data: &Path) -> InstalledEngine {
+fn view(record: &EngineRecord, state: &StateData, godot_data: &Path) -> InstalledEngine {
     InstalledEngine {
         record: EngineSummary {
             id: record.id.clone(),
@@ -63,8 +64,13 @@ fn view(record: &EngineRecord, default: Option<&str>, godot_data: &Path) -> Inst
         },
         managed: record.managed_directory.is_some(),
         available: record.executable.is_file(),
-        is_default: default == Some(record.id.as_str()),
+        is_default: state.default_engine_id.as_deref() == Some(record.id.as_str()),
         templates_installed: templates_installed(record, godot_data),
+        assigned_projects: state
+            .projects
+            .iter()
+            .filter(|project| project.engine_id.as_deref() == Some(record.id.as_str()))
+            .count(),
     }
 }
 
@@ -277,7 +283,7 @@ pub async fn import(
         installed_at: unix_millis(),
     };
     register(store, record.clone())?;
-    Ok(store.read(|state| view(&record, state.default_engine_id.as_deref(), godot_data)))
+    Ok(store.read(|state| view(&record, state, godot_data)))
 }
 
 fn parse_help_version(help: &str, success: bool) -> Option<(String, Edition)> {

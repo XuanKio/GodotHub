@@ -28,6 +28,7 @@ export interface InstalledEngine {
   managed: boolean;
   isDefault: boolean;
   templatesInstalled: boolean;
+  assignedProjects: number;
   installedAt: number;
   available: boolean;
 }
@@ -172,6 +173,9 @@ export const api = {
     invoke<Project>("create_project", { name, parentDirectory, engineId, template, renderer }),
   setProjectFavorite: (id: string, favorite: boolean) => invoke<Project>("set_project_favorite", { id, favorite }),
   setProjectHidden: (id: string, hidden: boolean) => invoke<Project>("set_project_hidden", { id, hidden }),
+  deleteProject: (project: Project) => invoke<void>("delete_project", {
+    id: project.id, directory: project.directory, removeMissingEntry: project.missing,
+  }),
   relocateProject: (id: string, projectFile: string) => invoke<Project>("relocate_project", { id, projectFile }),
   openProjectRepository: (id: string) => invoke<void>("open_project_repository", { id }),
   importProject: (projectFile: string) => invoke<Project>("import_project", { projectFile }),
@@ -183,6 +187,7 @@ export const api = {
   projectPlugins: (projectId: string) => invoke<ProjectPlugin[]>("list_project_plugins", { projectId }),
   installProjectPlugins: (projectId: string, archivePath: string) =>
     invoke<ProjectPlugin[]>("install_project_plugins", { projectId, archivePath }),
+  installGodotAi: (projectId: string) => invoke<ProjectPlugin[]>("install_godot_ai", { projectId }),
   searchPlugins: (projectId: string, query: string, page: number) =>
     invoke<AssetSearch>("search_plugins", { projectId, query, page }),
   installLibraryPlugin: (projectId: string, assetId: number) =>

@@ -13,6 +13,10 @@ use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 const ASSET_API: &str = "https://godotengine.org/asset-library/api/asset";
+// Pin the canonical v4 archive and its GitHub release digest together.
+const GODOT_AI_ARCHIVE: &str =
+    "https://github.com/hi-godot/godot-ai/releases/download/v4.6.2/godot-ai-v4-plugin.zip";
+const GODOT_AI_SHA256: &str = "3b47ea425873a76de25b67d1920913290d5ac59dafdf6a3f84046e53d436b9b3";
 const ADDONS: &str = "addons";
 const PLUGIN_CONFIG: &str = "plugin.cfg";
 const OWNER: &str = ".godot-hub-plugin.json";
@@ -278,6 +282,31 @@ pub async fn install_library(project: &Path, id: u64) -> Result<Vec<ProjectPlugi
     {
         return Err("The Asset Library supplied an invalid SHA-256 checksum.".into());
     }
+    install_download(project, url, checksum).await
+}
+
+pub async fn install_godot_ai(
+    project: &Path,
+    godot_version: Option<&str>,
+) -> Result<Vec<ProjectPlugin>, String> {
+    if let Some(version) = godot_version {
+        let compatible = version.split_once('.').is_some_and(|(major, minor)| {
+            major == "4" && minor.parse::<u32>().is_ok_and(|minor| minor >= 7)
+        });
+        if !compatible {
+            return Err("Godot AI requires Godot 4.7 or later in the 4.x series. Select a compatible editor in Projects first.".into());
+        }
+    }
+    require_vacant(&project_root(project)?.join(ADDONS).join("godot_ai"))?;
+    let url = Url::parse(GODOT_AI_ARCHIVE).map_err(|error| error.to_string())?;
+    install_download(project, url, Some(GODOT_AI_SHA256)).await
+}
+
+async fn install_download(
+    project: &Path,
+    url: Url,
+    checksum: Option<&str>,
+) -> Result<Vec<ProjectPlugin>, String> {
     let client = Client::builder()
         .user_agent(concat!("Godot-Hub/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(15))
@@ -287,7 +316,7 @@ pub async fn install_library(project: &Path, id: u64) -> Result<Vec<ProjectPlugi
             if attempt.previous().len() < 5 && supported_download_url(attempt.url()) {
                 attempt.follow()
             } else {
-                attempt.error("Unexpected redirect for an Asset Library download")
+                attempt.error("Unexpected redirect for an addon download")
             }
         }))
         .build()
@@ -688,6 +717,21 @@ fn same_path(first: &Path, second: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "downloads the pinned official Godot AI release from GitHub"]
+    fn installs_godot_ai_release_and_preserves_the_existing_addon() {
+        let project = tempfile::tempdir().unwrap();
+        let path = canonical_path(project.path()).unwrap();
+        let installed = tauri::async_runtime::block_on(install_godot_ai(&path, Some("4.7")))
+            .expect("install the official release");
+        assert_eq!(installed.len(), 1);
+        assert_eq!(installed[0].id, "godot_ai");
+        assert_eq!(installed[0].version, "4.6.2");
+        assert!(installed[0].managed);
+        assert!(tauri::async_runtime::block_on(install_godot_ai(&path, Some("4.7"))).is_err());
+        assert_eq!(list(&path).unwrap()[0].version, "4.6.2");
+    }
     use zip::{write::SimpleFileOptions, ZipWriter};
 
     const CONFIG: &[u8] = b"[plugin]\nname=\"Example & Tools\"\nauthor=\"Fixture\"\nversion=\"1.2\"\ndescription=\"One\\nTwo\"\nscript=\"plugin.gd\"\n";

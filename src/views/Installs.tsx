@@ -225,6 +225,7 @@ export function Installs({
                     <p className="item-meta">
                       <span>{editionLabels[engine.edition]}</span>
                       <span>{architectureLabels[engine.arch] ?? engine.arch}</span>
+                      <span>{engine.assignedProjects} {engine.assignedProjects === 1 ? "project" : "projects"} assigned</span>
                       {engine.templatesInstalled && <span>Export templates installed</span>}
                     </p>
                     <p className="item-path" title={engine.executable}>{engine.executable}</p>
@@ -242,6 +243,15 @@ export function Installs({
                     >
                       {busy === `launch-${engine.id}` ? <LoaderCircle className="spin" size={16} /> : <Play size={16} />}
                       Open
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary danger-outline"
+                      disabled={Boolean(busy)}
+                      aria-label={`Remove ${engine.managed ? "engine" : "registration for"} Godot ${engine.tag} ${editionLabels[engine.edition]}`}
+                      onClick={() => { setManagedEngineId(engine.id); setConfirmRemove(true); }}
+                    >
+                      <Trash2 size={16} /> {engine.managed ? "Remove engine" : "Remove registration"}
                     </button>
                     <button
                       type="button"
@@ -430,8 +440,11 @@ export function Installs({
               <p className="modal-copy">
                 {managedEngine.managed ? "This deletes the editor files installed by Godot Hub for this version." : "This removes the imported engine registration from Godot Hub."}
               </p>
+              {managedEngine.assignedProjects > 0 && <p className="modal-copy">
+                {managedEngine.assignedProjects === 1 ? "One project is" : `${managedEngine.assignedProjects} projects are`} assigned to this editor. Choose another editor or reinstall this version to open {managedEngine.assignedProjects === 1 ? "it" : "them"} from Hub.
+              </p>}
               <div className="modal-actions">
-                <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => { setConfirmRemove(false); setDialogError(""); }}>
+                <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={closeEngineDialog}>
                   Cancel
                 </button>
                 <button type="button" className="button danger" disabled={Boolean(busy)} onClick={() => remove(managedEngine)}>
@@ -472,9 +485,6 @@ export function Installs({
                 }, true)}>
                   <ExternalLink size={17} /> Create desktop shortcut
                 </button>}
-                <button type="button" className="button secondary danger-outline" disabled={Boolean(busy)} onClick={() => { setDialogError(""); setConfirmRemove(true); }}>
-                  <Trash2 size={17} /> {managedEngine.managed ? "Remove engine" : "Remove registration"}
-                </button>
               </div>
             </>
           )}

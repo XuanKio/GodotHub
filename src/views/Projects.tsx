@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Box, ChevronDown, Download, ExternalLink, Eye, EyeOff, FolderKanban, FolderOpen, GitBranch, Import, LoaderCircle,
-  LocateFixed, Play, Plus, ScanSearch, Search, Star,
+  LocateFixed, Play, Plus, ScanSearch, Search, Star, Trash2,
 } from "lucide-react";
 import { api, architectureLabels, editionLabels, errorMessage, formatDate } from "../api";
 import type { InstalledEngine, Project, ProjectRenderer, ProjectTemplate } from "../api";
@@ -275,6 +275,8 @@ export function Projects({ hub, onBrowse }: { hub: Hub; onBrowse: () => void }) 
   const [assigning, setAssigning] = useState<Project | null>(null);
   const [installing, setInstalling] = useState<Project | null>(null);
   const [showHidden, setShowHidden] = useState(false);
+  const [deleting, setDeleting] = useState<Project | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [query, setQuery] = useState("");
   const engines = hub.installed.data;
   const readyEngines = engines.filter((engine) => engine.available && /^[234]\./.test(engine.tag));
@@ -375,6 +377,21 @@ export function Projects({ hub, onBrowse }: { hub: Hub; onBrowse: () => void }) 
       hub.setNotice({ type: "success", message: hidden ? `${project.name} hidden from Projects. Find it under Hidden.` : `${project.name} is shown in Projects again.` });
       await loadProjects(false);
     });
+  }
+
+  async function deleteProject(project: Project) {
+    setBusy(`delete-${project.id}`);
+    setDeleteError("");
+    try {
+      await api.deleteProject(project);
+      setDeleting(null);
+      hub.setNotice({ type: "success", message: project.missing ? `${project.name} removed from Projects.` : `${project.name} moved to Trash.` });
+      await loadProjects(false);
+    } catch (cause) {
+      setDeleteError(errorMessage(cause));
+    } finally {
+      setBusy("");
+    }
   }
 
   async function toggleFavorite(project: Project) {
@@ -545,6 +562,12 @@ export function Projects({ hub, onBrowse }: { hub: Hub; onBrowse: () => void }) 
                           </button>
                         </>
                       )}
+                      <button type="button" className="button secondary icon-button danger-outline"
+                        title={project.missing ? "Remove missing entry" : "Delete project"}
+                        aria-label={project.missing ? `Remove missing entry for ${project.name}` : `Delete ${project.name}`}
+                        onClick={() => { setDeleting(project); setDeleteError(""); }} disabled={Boolean(busy) || Boolean(pendingEditor)}>
+                        <Trash2 size={17} aria-hidden="true" />
+                      </button>
                     </div>
                   </li>
                 );
@@ -556,6 +579,23 @@ export function Projects({ hub, onBrowse }: { hub: Hub; onBrowse: () => void }) 
       {creating && <CreateProjectDialog engines={readyEngines} defaultDirectory={defaultDirectory} onClose={() => setCreating(false)} onBrowse={browseFromDialog} onCreate={createCompleted} />}
       {assigning && <AssignEngineDialog project={assigning} engines={engines} onClose={() => setAssigning(null)} onBrowse={browseFromDialog} onAssign={assignmentCompleted} />}
       {installing && <InstallEditorDialog project={installing} hub={hub} onClose={() => setInstalling(null)} onBrowse={browseFromDialog} />}
+      {deleting && (
+        <Modal title={deleting.missing ? `Remove ${deleting.name} from Hub?` : `Delete ${deleting.name}?`}
+          busy={Boolean(busy)} onClose={() => setDeleting(null)}>
+          {deleteError && <ErrorNotice message={deleteError} />}
+          <p className="setting-path">{deleting.directory}</p>
+          <p className="modal-copy">{deleting.missing
+            ? "Remove this missing project from the list."
+            : "Close the project in Godot first. Its folder and all contents will move to the system Trash."}</p>
+          <div className="modal-actions">
+            <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => setDeleting(null)}>Cancel</button>
+            <button type="button" className="button danger" disabled={Boolean(busy)} onClick={() => void deleteProject(deleting)}>
+              {busy ? <LoaderCircle size={16} className="spin" /> : <Trash2 size={16} />}
+              {deleting.missing ? "Remove entry" : "Move to Trash"}
+            </button>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }

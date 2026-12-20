@@ -103,6 +103,71 @@ pub fn reveal(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+pub fn trash_project(path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::{
+        core::PCWSTR,
+        Win32::{
+            System::Com::{
+                CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+                COINIT_APARTMENTTHREADED,
+            },
+            UI::Shell::{
+                FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName,
+                FOFX_RECYCLEONDELETE, FOF_NOERRORUI, FOF_SILENT,
+            },
+        },
+    };
+
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe { CoUninitialize() };
+        }
+    }
+
+    fn recycle(path: &Path) -> windows::core::Result<bool> {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+            let _apartment = Apartment;
+            let operation: IFileOperation =
+                CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
+            let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)?;
+            operation.SetOperationFlags(FOFX_RECYCLEONDELETE | FOF_NOERRORUI | FOF_SILENT)?;
+            operation.DeleteItem(&item, None)?;
+            let result = operation.PerformOperations();
+            let aborted = operation.GetAnyOperationsAborted();
+            result?;
+            Ok(!aborted?.as_bool())
+        }
+    }
+
+    match recycle(path) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("Windows could not move the project to the Recycle Bin.".into()),
+        Err(error) => Err(format!("Cannot move the project to the Recycle Bin: {error}")),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn trash_project(path: &Path) -> Result<(), String> {
+    let output = std::process::Command::new("gio")
+        .args(["trash", "--"])
+        .arg(path)
+        .output()
+        .map_err(|error| format!("Cannot start the system Trash utility (gio): {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Cannot move the project to Trash: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
+#[cfg(windows)]
 pub fn create_shortcut(executable: &Path, destination: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows::{

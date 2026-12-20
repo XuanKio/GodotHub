@@ -117,6 +117,7 @@ function ProjectPlugins({
   const [backup, setBackup] = useState("");
   const [removing, setRemoving] = useState<ProjectPlugin | null>(null);
   const loadSequence = useRef(0);
+  const godotAi = plugins.find((plugin) => plugin.id.toLowerCase() === "godot_ai");
 
   const loadPlugins = useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -169,6 +170,12 @@ function ProjectPlugins({
     });
   }
 
+  function installGodotAi() {
+    void perform("godot-ai", async () => {
+      await showInstalled(await api.installGodotAi(project.id));
+    });
+  }
+
   function removePlugin(plugin: ProjectPlugin) {
     void perform("remove", async () => {
       const path = await api.removeProjectPlugin(project.id, plugin.id);
@@ -190,17 +197,34 @@ function ProjectPlugins({
             Asset Library
           </button>
         </div>
-        <button type="button" className="button primary" onClick={importZip} disabled={Boolean(busy) || loading}>
+        <button type="button" className="button secondary" onClick={importZip} disabled={Boolean(busy) || loading}>
           {busy.startsWith("archive") ? <LoaderCircle size={17} className="spin" /> : <Archive size={17} />}
           {busy === "archive-install" ? "Importing…" : "Import ZIP"}
         </button>
       </div>
       <div className="view-section">
-        {(busy === "archive-install" || busy.startsWith("asset-")) && <p className="plugin-working" role="status">Installing addons in {project.name}…</p>}
+        {(busy === "archive-install" || busy === "godot-ai" || busy.startsWith("asset-")) && <p className="plugin-working" role="status">Installing addons in {project.name}…</p>}
         {actionError && !removing && <ErrorNotice message={actionError} />}
         {tab === "installed" ? (
           <>
             {listError && <ErrorNotice message={listError} retry={() => void loadPlugins()} />}
+            <section className="item-row" aria-label="Godot AI MCP">
+              <span className="version-icon"><Puzzle size={21} aria-hidden="true" /></span>
+              <div className="item-content">
+                <div className="item-title"><h2>Godot AI MCP</h2></div>
+                <p className="item-meta">
+                  {godotAi
+                    ? "Enable Godot AI in Project Settings → Plugins, then open its dock to configure your client."
+                    : "Connect Codex and other MCP clients to Godot. Requires Godot 4.7+ (4.x) and uv."}
+                </p>
+              </div>
+              {godotAi ? <span className="pill">Installed {godotAi.version}</span> : (
+                <button type="button" className="button primary" onClick={installGodotAi} disabled={loading || Boolean(listError) || Boolean(busy)}>
+                  {busy === "godot-ai" ? <LoaderCircle size={17} className="spin" /> : <Download size={17} />}
+                  {busy === "godot-ai" ? "Installing Godot AI…" : "Install Godot AI"}
+                </button>
+              )}
+            </section>
             {backup && (
               <div className="notice information-notice plugin-backup" role="status">
                 <Info size={18} aria-hidden="true" />
@@ -219,7 +243,7 @@ function ProjectPlugins({
             )}
             {loading && !plugins.length && <LoadingState title="Loading installed addons" />}
             {!loading && !listError && !plugins.length && (
-              <StatePanel icon={PackageOpen} title="No addons installed" description="Import a ZIP or browse the Godot Asset Library." />
+              <StatePanel icon={PackageOpen} title="No addons installed" description="Install Godot AI above, import a ZIP, or browse the Godot Asset Library." />
             )}
             {plugins.length > 0 && (
               <ul className="item-list">

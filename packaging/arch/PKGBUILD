@@ -4,7 +4,7 @@ pkgrel=1
 pkgdesc='Manage Godot Engine installations and projects'
 arch=('x86_64')
 url='https://github.com/XuanKio/GodotHub'
-depends=('gtk3' 'webkit2gtk-4.1' 'xdg-utils')
+depends=('gtk3' 'webkit2gtk-4.1' 'xdg-utils' 'glib2')
 options=('!debug' '!strip')
 source=('godot-hub' 'com.godothub.app.desktop' 'godot-hub.png')
 # All inputs come from the same checkout and its local build.
