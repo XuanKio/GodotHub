@@ -4,20 +4,20 @@
 
 ## Cài trên Omarchy
 
-Tải `godot-hub-0.6.0-1-x86_64.pkg.tar.zst` từ [GitHub Releases](https://github.com/XuanKio/GodotHub/releases/latest), rồi chạy lệnh sau trong thư mục tải xuống.
+Tải `godot-hub-0.7.0-1-x86_64.pkg.tar.zst` từ [GitHub Releases](https://github.com/XuanKio/GodotHub/releases/latest), rồi chạy lệnh sau trong thư mục tải xuống.
 
 ```bash
-sudo pacman -U ./godot-hub-0.6.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./godot-hub-0.7.0-1-x86_64.pkg.tar.zst
 ```
 
 Mở **Godot Hub** từ menu ứng dụng hoặc chạy `godot-hub` trong terminal. Để cập nhật Hub, tải gói mới từ **Settings → Godot Hub updates → Open releases** rồi cài bằng `pacman -U`. Quản lý và cập nhật Godot Engine vẫn thực hiện trong **Installs**.
 
 ## Cài đặt và sử dụng
 
-1. Trên Windows 10/11 x64, chạy `Godot-Hub_0.6.0_x64-setup.exe`. Bộ cài NSIS đăng ký theo tài khoản hiện tại, tạo mục Start Menu và chọn sẵn shortcut Desktop. Có thể gỡ từ **Settings → Apps → Installed apps**. Chữ ký Tauri dùng cho cập nhật tự động. Bản build local chưa được ký Authenticode.
+1. Trên Windows 10/11 x64, chạy `Godot-Hub_0.7.0_x64-setup.exe`. Bộ cài NSIS đăng ký theo tài khoản hiện tại, tạo mục Start Menu và chọn sẵn shortcut Desktop. Có thể gỡ từ **Settings → Apps → Installed apps**. Chữ ký Tauri dùng cho cập nhật tự động. Bản build local chưa được ký Authenticode.
 2. Mở **Installs → Available releases**. Chọn kênh Stable, Beta, RC hoặc Dev, rồi chọn Standard hoặc .NET. Hub mặc định chọn kiến trúc tương ứng với máy.
 3. Bấm **Install**. Xem tiến trình tại **Downloads**. Khi hoàn tất, bấm **Open** tại **Installs → Installed** để mở trình quản lý project của engine đó.
-4. Dùng **Import engine** để thêm một file thực thi Godot đã giải nén. Hub đọc phiên bản và edition từ kết quả `--help` của file được chọn. Menu của mỗi engine có đặt mặc định, mở thư mục, cài Export Templates và gỡ engine. Trên Windows, menu có thêm thao tác tạo shortcut Desktop. Gỡ một engine đã import chỉ xóa đăng ký trong Hub.
+4. Dùng **Import engine** để thêm một file thực thi Godot đã giải nén. Trong **Installed**, xem số project được gán từng bản rồi chọn **Remove engine** để gỡ file do Hub cài hoặc **Remove registration** để bỏ đăng ký bản đã import. Menu của engine có đặt mặc định, mở thư mục, cài Export Templates và tạo shortcut Desktop trên Windows.
 5. Vào **Installs → Updates** để kiểm tra hoặc xem các bản cập nhật, mở **Changelog** và chọn **Install alongside**. Tùy chọn **Settings → Check for engine updates at startup** điều khiển lần kiểm tra khi mở Hub. Với bản .NET, cài [.NET SDK tương thích](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_basics.html) riêng để phát triển project C#.
 
 Update Manager hiển thị bản mới phù hợp với edition và kiến trúc đang cài. Engine Stable nhận bản Stable mới nhất cùng major. Engine thử nghiệm nhận bản mới cùng major.minor, bao gồm Stable chính thức của nhánh đó. Hub xác thực lại danh mục GitHub khi kiểm tra và báo rõ khi dùng cache. Cài cập nhật tạo thư mục engine riêng, giữ engine mặc định, các bản đã cài và project hiện có.
@@ -27,6 +27,7 @@ Update Manager hiển thị bản mới phù hợp với edition và kiến trú
 1. Vào **Projects → New project**, đặt tên và chọn engine. Hub tạo project trống trong thư mục con của vị trí đã chọn. Vị trí mặc định lấy từ Settings.
 2. Dùng **Import project**, chọn `project.godot` hoặc `engine.cfg` của Godot 2. Nếu import lại cùng đường dẫn, Hub dùng lại mục đã đăng ký.
 3. Chọn engine cho mỗi project rồi bấm **Open**. Danh sách xếp theo lần mở thành công gần nhất. Dùng nút thư mục để mở vị trí của project.
+4. Dùng nút thùng rác bên cạnh project rồi xác nhận **Move to Trash** để chuyển cả thư mục vào Thùng rác. Với project đã mất đường dẫn, nút này bỏ mục khỏi danh sách.
 
 Project lưu ID engine đã chọn. Khi gỡ engine hoặc đổi engine mặc định, project vẫn trỏ đến ID cũ. Hub yêu cầu chọn lại nếu engine đó mất, và kiểm tra major cũng như yêu cầu .NET trước khi mở.
 
@@ -35,8 +36,8 @@ Project lưu ID engine đã chọn. Khi gỡ engine hoặc đổi engine mặc �
 ## Plugin Manager
 
 1. Vào **Plugins** và chọn một project đã thêm vào Hub.
-2. Chọn **Import ZIP** hoặc tìm addon trong **Asset Library** chính thức. Hub nhận các plugin Godot có `addons/<tên>/plugin.cfg` và cài vào project. Thư mục addon hiện có được giữ nguyên nếu trùng tên.
-3. Bật addon trong **Godot Editor → Project Settings → Plugins**. Khi gỡ addon do Hub cài, Hub chuyển cây thư mục addon sang `.godot-hub-plugin-backups` trong project để có thể khôi phục.
+2. Bấm **Install Godot AI** để cài MCP từ GitHub Releases của Godot AI. Addon yêu cầu Godot 4.7 trở lên trong dòng 4.x và [uv](https://docs.astral.sh/uv/getting-started/installation/). Dùng **Import ZIP** hoặc **Asset Library** cho các addon khác.
+3. Bật addon trong **Godot Editor → Project Settings → Plugins**. Với Godot AI, mở dock **Godot AI** để cấu hình Codex hoặc client MCP đang dùng. Khi gỡ addon do Hub cài, Hub chuyển cây thư mục addon sang `.godot-hub-plugin-backups` trong project để có thể khôi phục.
 
 ## Cập nhật Godot Hub
 
@@ -59,7 +60,7 @@ npm run tauri dev
 npm run tauri build -- --ci
 ```
 
-Đường dẫn mặc định `src-tauri/target/release/bundle/nsis/Godot Hub_0.6.0_x64-setup.exe`.
+Đường dẫn mặc định `src-tauri/target/release/bundle/nsis/Godot Hub_0.7.0_x64-setup.exe`.
 
 ```powershell
 npm run build
